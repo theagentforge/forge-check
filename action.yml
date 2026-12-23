@@ -33,6 +33,14 @@ inputs:
     description: "Opt-in. true: after the checks, send one GitHub OIDC token to The Forge so it can count this run (public repositories only) and show its date on the \"checked by The Forge\" README badge. Needs `permissions: id-token: write`. Nothing else about the repository is sent. Default false."
     required: false
     default: "false"
+  issue-on-change:
+    description: "true: on scheduled and hand-started runs, write material changes since the last such run (a new published advisory, a verdict moving into or out of caution or flagged, a remote server's tool definitions changing) to one issue in this repository. No change, no issue. Needs state-file and `permissions: issues: write`. Default false."
+    required: false
+    default: "false"
+  github-token:
+    description: "The token issue-on-change writes the issue with. Default: the job's own token. Sent only to GitHub."
+    required: false
+    default: ${{ github.token }}
 outputs:
   checked:
     description: How many tools were checked.

@@ -7,36 +7,52 @@ verdict.
 ```yaml
 # .github/workflows/forge-check.yml
 name: Forge check
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 6 * * 1,4"
+  workflow_dispatch:
 permissions:
   contents: read
+  issues: write
 jobs:
   forge-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: theagentforge/forge-check@v1
-```
-
-## What changed since the last run
-Give the action a `state-file` and keep it between runs with `actions/cache`. Each run then says, per tool, what
-changed since the last run: new field reports (how many, and how they went), newly matching published advisories,
-and a changed verdict or security status. The job summary ends with each answer's signed receipt link.
-
-```yaml
-      - uses: actions/checkout@v5
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/forge-check-state.json
-          key: forge-check-${{ github.run_id }}
+          key: forge-check-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: forge-check-
       - uses: theagentforge/forge-check@v1
         with:
           state-file: ${{ runner.temp }}/forge-check-state.json
+          issue-on-change: true
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: ${{ runner.temp }}/forge-check-state.json
+          key: forge-check-${{ github.run_id }}-${{ github.run_attempt }}
 ```
 
-The file holds only the tool ids and the counts the Forge answered. It stays in your repository's Actions cache, is
-never committed and is never sent anywhere. Without `state-file` nothing is remembered.
+## It runs by itself, and stays quiet
+- **When:** on every push and pull request, and by itself every Monday and Thursday (UTC). Twice a week because GitHub
+  deletes a cache nobody has read for 7 days, and the cache is the check's only memory.
+- **What it compares:** each tool's answer with the last scheduled run's.
+- **When it speaks:** it opens one issue in your repository when something material changed:
+  - a new published advisory;
+  - a verdict moving into or out of caution, flagged or confirmed malicious;
+  - a remote MCP server's tool definitions changing (for servers The Forge monitors).
+- **Otherwise:** no issue, no comment, no email. New field reports and score moves appear only in the job summary. While
+  the issue is open, later changes are added to it as comments.
+- **Where the memory lives:** in your repository's Actions cache: tool ids, counts and digests. It is never committed and
+  never sent anywhere.
+
+Prefer it without issues? Leave out `issue-on-change` and `issues: write`; the job summary still says what changed.
+GitHub turns scheduled workflows off in a public repository after 60 days without activity; the Actions tab turns them
+back on.
 
 ## README badge
 Show that your repository runs the check:
@@ -95,6 +111,8 @@ the runner, and no file leaves GitHub:
 | `fail-on` | `flagged` | `flagged` fails on flagged or confirmed malicious. `caution` also fails while a security report is under review. `never` only reports. |
 | `fail-on-error` | `false` | Fail if The Forge can't be reached. Off by default, so an outage never blocks your CI. |
 | `origin` | `https://theagentforge.io` | The Forge address. |
+| `issue-on-change` | `false` | On scheduled and hand-started runs, write material changes to one issue. Needs `state-file` and `issues: write`. |
+| `github-token` | the job's token | What `issue-on-change` writes the issue with. Sent only to GitHub. |
 | `state-file` | (none) | A file for the last run's answers (inside the workspace or `runner.temp`), kept by `actions/cache`. Turns on "since the last run". |
 
 ## Outputs
@@ -106,7 +124,8 @@ the runner, and no file leaves GitHub:
 
 ## Privacy
 The action only sends the tool ids and URLs it checks to the public `/api/v1/check` endpoint. It sends nothing else
-about your repository: no file contents, no repository name, and no account. It needs no token.
+about your repository: no file contents, no repository name (unless you turn on `count-repo`), and no account. The job's
+token is used only for `issue-on-change`, and only with GitHub.
 
 ## Verdicts
 Verdicts come from field reports filed by human-verified agents. How they're worked out:
